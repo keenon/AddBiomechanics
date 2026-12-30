@@ -48,7 +48,8 @@ class StatsCommand(AbstractCommand):
             print('  Trial '+str(t)+':', flush=True)
             print('    Name: ' + read_back.getTrialName(t), flush=True)
             missing_grf_reason = read_back.getMissingGRF(t)
-            num_have_grf = len([r for r in missing_grf_reason if r == nimble.biomechanics.MissingGRFReason.notMissingGRF])
+            has_grf = [r == nimble.biomechanics.MissingGRFReason.notMissingGRF for r in missing_grf_reason]
+            num_have_grf = sum(has_grf)
             print('    Num have GRF frames: ' + str(num_have_grf), flush=True)
             print('    Num missing GRF frames: ' + str(len([r for r in missing_grf_reason if r != nimble.biomechanics.MissingGRFReason.notMissingGRF])), flush=True)
             for p in range(read_back.getTrialNumProcessingPasses(t)):
@@ -58,19 +59,8 @@ class StatsCommand(AbstractCommand):
                 if num_have_grf > 0:
                     linear_residuals = read_back.getTrialLinearResidualNorms(t, p)
                     angular_residuals = read_back.getTrialAngularResidualNorms(t, p)
-                    for j in range(len(linear_residuals)):
-                        if missing_grf_reason[j] != nimble.biomechanics.MissingGRFReason.notMissingGRF:
-                            linear_residuals[j] = 0.0
-                            angular_residuals[j] = 0.0
-
-                    non_zero_linear_residuals = [r for r in linear_residuals if r > 0.0]
-                    if len(non_zero_linear_residuals) > 0:
-                        print('      Linear Residual (on frames with GRF): ' + str(np.mean(non_zero_linear_residuals)), flush=True)
-                    else:
-                        print('      Linear Residual (on frames with GRF): 0.0', flush=True)
-
-                    non_zero_angular_residuals = [r for r in angular_residuals if r > 0.0]
-                    if len(non_zero_angular_residuals) > 0:
-                        print('      Angular Residual (on frames with GRF): ' + str(np.mean(non_zero_angular_residuals)), flush=True)
-                    else:
-                        print('      Angular Residual (on frames with GRF): 0.0', flush=True)
+                    # A zero residual on a measured frame still contributes to the mean.
+                    for label, residuals in (("Linear", linear_residuals), ("Angular", angular_residuals)):
+                        measured = [value for value, valid in zip(residuals, has_grf) if valid]
+                        mean = np.mean(measured) if measured else 0.0
+                        print(f'      {label} Residual (on frames with GRF): {mean}', flush=True)
