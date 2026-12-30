@@ -9,12 +9,12 @@ class CreateB3DCommand(AbstractCommand):
         parser = subparsers.add_parser(
             'create-b3d', help='This command will read an OpenSim file and a motion, and create a simple B3D file.')
         parser.add_argument('output_path', type=str)
-        parser.add_argument('--opensim-path', type=str, default=None)
+        parser.add_argument('--opensim-path', type=str, required=True)
         parser.add_argument(
             '--poses-mot-path',
             help='This is the path to a MOT file containing the skeleton poses over time.',
             type=str,
-            default=None)
+            required=True)
         parser.add_argument(
             '--joint-poses-csv-path',
             help='This is the path to a CSV file containing the skeleton joint poses over time, which can be used to '
@@ -30,9 +30,7 @@ class CreateB3DCommand(AbstractCommand):
         output_path = os.path.abspath(output_path)
         opensim_path: str = args.opensim_path
         opensim_path = os.path.abspath(opensim_path)
-        poses_mot_path: Optional[str] = args.poses_mot_path
-        if poses_mot_path is not None:
-            poses_mot_path = os.path.abspath(poses_mot_path)
+        poses_mot_path: str = os.path.abspath(args.poses_mot_path)
         joint_poses_csv_path: Optional[str] = args.joint_poses_csv_path
         if joint_poses_csv_path is not None:
             joint_poses_csv_path = os.path.abspath(joint_poses_csv_path)
@@ -88,9 +86,9 @@ class CreateB3DCommand(AbstractCommand):
             mot: nimble.biomechanics.OpenSimMot = nimble.biomechanics.OpenSimParser.loadMot(skeleton, poses_mot_path)
             poses: np.ndarray = np.copy(mot.poses)
 
-        if not os.path.exists(joint_poses_csv_path):
+        if joint_poses_csv_path is not None and not os.path.exists(joint_poses_csv_path):
             print('The provided joint poses CSV file does not exist. Skipping.')
-        else:
+        elif joint_poses_csv_path is not None:
             with open(joint_poses_csv_path, 'r') as f:
                 # Parse with pandas
                 df: pd.DataFrame = pd.read_csv(f)
