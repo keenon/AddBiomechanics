@@ -1,7 +1,7 @@
 from addbiomechanics.commands.abstract_command import AbstractCommand
 import argparse
 import os
-from typing import List, Dict
+from typing import List
 
 class ExportCSVCommand(AbstractCommand):
     def register_subcommand(self, subparsers: argparse._SubParsersAction):
@@ -68,7 +68,8 @@ class ExportCSVCommand(AbstractCommand):
             f.write(header)
 
             # Write the data
-            work_sums: Dict[str, float] = {key: 0 for key in columns}
+            # Repeated work columns must not update a shared integral twice.
+            work_sums = [0.0] * len(columns)
             for trial in range(subject.getNumTrials()):
                 for i in range(subject.getTrialLength(trial)):
                     frame: nimble.biomechanics.Frame = subject.readFrames(trial, i, 1)[0]
@@ -86,8 +87,8 @@ class ExportCSVCommand(AbstractCommand):
                             row += ',' + str(frame.vel[col_dof_index[i]] * frame.tau[col_dof_index[i]])
                         elif column.startswith('wrk_'):
                             pwr = frame.vel[col_dof_index[i]] * frame.tau[col_dof_index[i]]
-                            work_sums[column] += pwr * subject.getTrialTimestep(trial)
-                            row += ',' + str(work_sums[column])
+                            work_sums[i] += pwr * subject.getTrialTimestep(trial)
+                            row += ',' + str(work_sums[i])
                     row += '\n'
                     f.write(row)
 
