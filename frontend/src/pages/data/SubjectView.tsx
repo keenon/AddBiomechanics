@@ -970,7 +970,7 @@ const SubjectView = observer((props: SubjectViewProps) => {
                     e.preventDefault();
                     e.stopPropagation();
 
-                    if (disableDynamics) {
+                    if (disableDynamics && subjectState.trials.some(trial => trial.grfMotFileExists)) {
                         alert(
                             'Looks like you uploaded GRF data (.mot) files, but you selected "Do not Fit Physics". GRF data will be ignored.'
                         );
