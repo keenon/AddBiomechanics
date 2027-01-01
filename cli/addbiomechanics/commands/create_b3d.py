@@ -4,6 +4,14 @@ import os
 from typing import List, Dict, Optional
 
 
+def _frame_limit(value: str) -> int:
+    frames = int(value)
+    # filtfilt pads by 12 samples for the third-order Butterworth filter below.
+    if frames <= 12:
+        raise argparse.ArgumentTypeError('at least 13 frames are needed for the low-pass filter')
+    return frames
+
+
 class CreateB3DCommand(AbstractCommand):
     def register_subcommand(self, subparsers: argparse._SubParsersAction):
         parser = subparsers.add_parser(
@@ -21,6 +29,10 @@ class CreateB3DCommand(AbstractCommand):
                  'override the MOT file.',
             type=str,
             default=None)
+
+        parser.add_argument(
+            '--max-frames', type=_frame_limit,
+            help='Process only the first N frames before filtering (minimum 13). Defaults to the entire motion.')
 
     def run_local(self, args: argparse.Namespace) -> bool:
         if args.command != 'create-b3d':
@@ -110,7 +122,8 @@ class CreateB3DCommand(AbstractCommand):
                 # Overwrite the MOT poses with the joint poses
                 poses[dof_indices, :] = joint_poses.transpose()
 
-        poses = poses[:, :5000]
+        if args.max_frames is not None:
+            poses = poses[:, :args.max_frames]
         for t in range(1, poses.shape[1]):
             poses[:, t] = skeleton.unwrapPositionToNearest(poses[:, t], poses[:, t - 1])
 
