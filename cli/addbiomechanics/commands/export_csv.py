@@ -42,36 +42,50 @@ class ExportCSVCommand(AbstractCommand):
         print('Reading SubjectOnDisk at '+input_path+'...')
         subject: nimble.biomechanics.SubjectOnDisk = nimble.biomechanics.SubjectOnDisk(input_path)
 
-        skel = subject.readSkel()
+        # Match view-energy's default and use the same pass for the skeleton and every trial.
+        trial_pass = None
+        if hasattr(type(subject), 'getNumProcessingPasses'):
+            trial_pass = subject.getNumProcessingPasses() - 1
+            if trial_pass < 0:
+                print('ERROR: The subject has no processing passes')
+                return True
+            for trial in range(subject.getNumTrials()):
+                if (subject.getTrialLength(trial) > 0 and
+                        subject.getTrialNumProcessingPasses(trial) <= trial_pass):
+                    print(f'ERROR: Trial {trial} is missing processing pass {trial_pass}')
+                    return True
+            skel = subject.readSkel(trial_pass)
+        else:
+            # Older Nimble versions expose the joint data directly on each frame.
+            skel = subject.readSkel()
         dofs: List[str] = []
         for i in range(skel.getNumDofs()):
             dof = skel.getDofByIndex(i)
             dofs.append(dof.getName())
 
-        print('Exporting to CSV...')
+        # Validate all columns before opening (and truncating) the destination.
         col_dof_index: List[int] = []
+        for column in columns:
+            if not column.startswith(('pos_', 'vel_', 'acc_', 'tau_', 'pwr_', 'wrk_')):
+                print('ERROR: ' + column + ' is not a valid column name')
+                return True
+            dof = column[4:]
+            if dof not in dofs:
+                print('ERROR: ' + dof + ' is not a valid degree of freedom for col ' + column)
+                return True
+            col_dof_index.append(dofs.index(dof))
+
+        print('Exporting to CSV...')
         with open(output_path, 'w') as f:
-            # Write the header
-            header: str = 'trial,frame,time'
-            for column in columns:
-                if column.startswith('pos_') or column.startswith('vel_') or column.startswith('acc_') or column.startswith('tau_') or column.startswith('pwr_') or column.startswith('wrk_'):
-                    dof = column[4:]
-                    if dof not in dofs:
-                        print('ERROR: ' + dof + ' is not a valid degree of freedom for col '+column)
-                        return True
-                    col_dof_index.append(dofs.index(dof))
-                else:
-                    print('ERROR: ' + column + ' is not a valid column name')
-                    return True
-                header += ',' + column
-            header += '\n'
-            f.write(header)
+            f.write('trial,frame,time,' + ','.join(columns) + '\n')
 
             # Write the data
             work_sums: Dict[str, float] = {key: 0 for key in columns}
             for trial in range(subject.getNumTrials()):
                 for i in range(subject.getTrialLength(trial)):
-                    frame: nimble.biomechanics.Frame = subject.readFrames(trial, i, 1)[0]
+                    frame = subject.readFrames(trial, i, 1)[0]
+                    if trial_pass is not None:
+                        frame = frame.processingPasses[trial_pass]
                     row: str = str(trial)+','+str(i)+','+str(i * subject.getTrialTimestep(trial))
                     for i, column in enumerate(columns):
                         if column.startswith('pos_'):

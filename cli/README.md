@@ -52,6 +52,9 @@ currently available prefixes are:
 - `pwr`: power = torque * velocity
 - `wrk`: work = time integral of `pwr`
 
+For files with processing passes, the export uses the subject's final pass for all trials.
+If a nonempty trial lacks that pass or a requested column is invalid, the command leaves the destination untouched.
+
 ## Misc Utilities
 
 There are built in commands to translate markersets between OpenSim models, run analytics on AddBiomechanics uploads, 
