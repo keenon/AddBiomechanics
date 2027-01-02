@@ -8,6 +8,15 @@ import itertools
 import json
 
 
+def _resample_discrete(signal, new_length: int, source_rate: int, target_rate: int):
+    # Match resample_poly's output timestamps and use the nearest input frame.
+    # Hold the last value when upsampling extends past the final input frame.
+    if len(signal) == 0:
+        return []
+    last = len(signal) - 1
+    return [signal[min(round(i * source_rate / target_rate), last)] for i in range(new_length)]
+
+
 class PostProcessCommand(AbstractCommand):
     def register_subcommand(self, subparsers: argparse._SubParsersAction):
         parser = subparsers.add_parser(
@@ -83,16 +92,6 @@ class PostProcessCommand(AbstractCommand):
         except ImportError:
             print("The required library 'scipy' is not installed. Please install it and try this command again.")
             return True
-
-        # Handy little utility for resampling a discrete signal
-        def resample_discrete(signal, new_length: int):
-            # Get an array of indices for the new signal
-            indices = np.round(np.linspace(0, len(signal) - 1, new_length)).astype(int)
-            # Limit indices to the valid range
-            indices = np.clip(indices, 0, len(signal) - 1)
-            # Use advanced indexing to get the corresponding values
-            resampled_signal = np.array(signal)[indices]
-            return resampled_signal.tolist()
 
         dropped_trials_log = open('dropped_trials.txt', 'w')
 
@@ -293,7 +292,8 @@ class PostProcessCommand(AbstractCommand):
                         for force_plate in raw_force_plates:
                             resampling_matrix, ground_heights = force_plate.getResamplingMatrixAndGroundHeights()
                             resampling_matrix = resample_poly(resampling_matrix, sample_rate, original_sample_rate, axis=1, padtype='line')
-                            ground_heights = resample_discrete(ground_heights, resampling_matrix.shape[1])
+                            ground_heights = _resample_discrete(
+                                ground_heights, resampling_matrix.shape[1], original_sample_rate, sample_rate)
                             force_plate.setResamplingMatrixAndGroundHeights(resampling_matrix, ground_heights)
                         trial_protos[trial].setForcePlates(raw_force_plates)
 
@@ -304,14 +304,18 @@ class PostProcessCommand(AbstractCommand):
                             trial_pass_protos[processing_pass].setResamplingMatrix(resampling_matrix)
                             trial_len = resampling_matrix.shape[1]
 
-                        resampled_markers = resample_discrete(trial_protos[trial].getMarkerObservations(), trial_len)
-                        print(f'Resampled markers on trial {trial} from {len(trial_protos[trial].getMarkerObservations())} frames to {len(resampled_markers)} frames')
-                        assert(len(resampled_markers) == trial_len)
-                        trial_protos[trial].setMarkerObservations(resampled_markers)
-                        # Re-sample the discrete values
-                        trial_protos[trial].setMissingGRFReason(
-                            resample_discrete(trial_protos[trial].getMissingGRFReason(),
-                                              trial_len))
+                        proto = trial_protos[trial]
+                        markers = proto.getMarkerObservations()
+                        proto.setMarkerObservations(_resample_discrete(
+                            markers, trial_len, original_sample_rate, sample_rate))
+                        print(f'Resampled markers on trial {trial} from {len(markers)} frames to {trial_len} frames')
+                        proto.setMissingGRFReason(_resample_discrete(
+                            proto.getMissingGRFReason(), trial_len, original_sample_rate, sample_rate))
+                        # Older nimblephysics versions do not expose per-frame review flags.
+                        if hasattr(proto, 'getHasManualGRFAnnotation'):
+                            reviewed = proto.getHasManualGRFAnnotation()
+                            proto.setHasManualGRFAnnotation(_resample_discrete(
+                                reviewed, trial_len, original_sample_rate, sample_rate))
 
             if clean_up_noise or recompute_values or resampled:
                 pass_skels: List[nimble.dynamics.Skeleton] = []
